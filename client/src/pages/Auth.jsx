@@ -60,7 +60,16 @@ function AuthForm({ mode }) {
   const [recoveryAction, setRecoveryAction] = useState('reset');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [accessCodeVisible, setAccessCodeVisible] = useState(false);
-  const [form, setForm] = useState({ name: '', email: '', password: '', code: '', accessCode: '', rememberMe: false });
+  const [customerPasswordVisible, setCustomerPasswordVisible] = useState(false);
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+    customerPassword: '',
+    code: '',
+    accessCode: '',
+    rememberMe: false,
+  });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,6 +128,23 @@ function AuthForm({ mode }) {
         nav('/admin');
         return;
       }
+      if (view === 'customer-setup') {
+        const result = await api('/auth/customer-password/setup', {
+          method: 'POST',
+          body: {
+            email: form.email,
+            password: form.password,
+            accessCode: form.accessCode,
+            customerPassword: form.customerPassword,
+          },
+        });
+        setView('login');
+        setForm((current) => ({ ...current, password: '', customerPassword: '', accessCode: '' }));
+        setPasswordVisible(false);
+        setAccessCodeVisible(false);
+        setMessage(result.message);
+        return;
+      }
 
       const path = view === 'register' ? '/auth/register' : '/auth/login';
       const body = {
@@ -146,6 +172,7 @@ function AuthForm({ mode }) {
     login: 'Welcome back',
     register: 'Create your account',
     'owner-code': 'Verify owner access',
+    'customer-setup': 'Set up customer password',
     'otp-verify': 'Enter your sign-in code',
     forgot: 'Password assistance',
     reset: 'Choose a new password',
@@ -157,7 +184,7 @@ function AuthForm({ mode }) {
       {view === 'register' && (
         <input required maxLength={100} placeholder="Full name" autoComplete="name" value={form.name} onChange={set('name')} />
       )}
-      {['login', 'register', 'owner-code', 'otp-verify', 'forgot', 'reset'].includes(view) && (
+      {['login', 'register', 'owner-code', 'customer-setup', 'otp-verify', 'forgot', 'reset'].includes(view) && (
         <input
           required
           type="email"
@@ -165,14 +192,14 @@ function AuthForm({ mode }) {
           placeholder="Email"
           value={form.email}
           onChange={set('email')}
-          readOnly={view === 'owner-code' || view === 'otp-verify' || view === 'reset'}
+          readOnly={view === 'owner-code' || view === 'customer-setup' || view === 'otp-verify' || view === 'reset'}
         />
       )}
-      {['login', 'register', 'reset'].includes(view) && (
+      {['login', 'register', 'reset', 'customer-setup'].includes(view) && (
         <PasswordField
-          autoComplete={view === 'login' ? 'current-password' : 'new-password'}
-          placeholder={view === 'login' ? 'Password' : 'New password (at least 12 characters)'}
-          minLength={view === 'login' ? undefined : 12}
+          autoComplete={view === 'login' || view === 'customer-setup' ? 'current-password' : 'new-password'}
+          placeholder={view === 'login' || view === 'customer-setup' ? 'Owner/admin password' : 'New password (at least 12 characters)'}
+          minLength={view === 'login' || view === 'customer-setup' ? undefined : 12}
           maxLength={72}
           value={form.password}
           onChange={set('password')}
@@ -181,7 +208,7 @@ function AuthForm({ mode }) {
           label="password"
         />
       )}
-      {view === 'owner-code' && (
+      {['owner-code', 'customer-setup'].includes(view) && (
         <PasswordField
           autoComplete="one-time-code"
           placeholder="Private owner access code"
@@ -190,6 +217,19 @@ function AuthForm({ mode }) {
           visible={accessCodeVisible}
           onToggle={() => setAccessCodeVisible((visible) => !visible)}
           label="owner access code"
+        />
+      )}
+      {view === 'customer-setup' && (
+        <PasswordField
+          autoComplete="new-password"
+          placeholder="New customer password (at least 12 characters)"
+          minLength={12}
+          maxLength={72}
+          value={form.customerPassword}
+          onChange={set('customerPassword')}
+          visible={customerPasswordVisible}
+          onToggle={() => setCustomerPasswordVisible((visible) => !visible)}
+          label="new customer password"
         />
       )}
       {view === 'forgot' && (
@@ -233,6 +273,7 @@ function AuthForm({ mode }) {
       <button className="btn" disabled={busy}>
         {busy ? 'Please wait...' : view === 'otp-verify' ? 'Verify code and sign in' :
           view === 'owner-code' ? 'Open admin panel' :
+          view === 'customer-setup' ? 'Set customer password once' :
           view === 'forgot' ? recoveryAction === 'signin' ? 'Send sign-in code' : 'Send reset code' :
           view === 'reset' ? 'Reset password' :
           view === 'register' ? 'Create account' : 'Sign in'}
@@ -241,18 +282,30 @@ function AuthForm({ mode }) {
         {view === 'login' && (
           <>
             <button type="button" className="link" onClick={() => { setError(''); setMessage(''); setView('forgot'); }}>Forgot password?</button>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setError('');
+                setMessage('');
+                setForm((current) => ({ ...current, password: '', customerPassword: '', accessCode: '' }));
+                setView('customer-setup');
+              }}
+            >
+              Owner: set up customer password once
+            </button>
             <p>New to Haat? <Link to="/register">Create an account</Link></p>
           </>
         )}
         {view === 'register' && <p>Already registered? <button type="button" className="link" onClick={() => setView('login')}>Sign in</button></p>}
-        {view === 'owner-code' && (
+        {['owner-code', 'customer-setup'].includes(view) && (
           <button
             type="button"
             className="link"
             onClick={() => {
               setError('');
               setMessage('');
-              setForm((current) => ({ ...current, password: '', accessCode: '' }));
+              setForm((current) => ({ ...current, password: '', customerPassword: '', accessCode: '' }));
               setView('login');
             }}
           >

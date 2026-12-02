@@ -207,6 +207,43 @@ router.post('/admin/login', authLimiter, async (req, res) => {
   res.json(publicUser(user, 'admin'));
 });
 
+router.post('/customer-password/setup', authLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const accessCode = typeof req.body.accessCode === 'string' ? req.body.accessCode : '';
+  const customerPassword = req.body.customerPassword;
+  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+  if (!validEmail(email) || email !== ownerEmail || !passwordIsValid(customerPassword)) {
+    return res.status(400).json({ message: 'Enter the owner email and a customer password between 12 and 72 bytes.' });
+  }
+
+  const user = await User.findOne({ email, isAdmin: true }).select('+customerPassword');
+  const passwordMatches = await bcrypt.compare(password, user?.password || dummyPasswordHash);
+  const expectedCode = process.env.ADMIN_ACCESS_CODE || '';
+  const codeMatches = expectedCode.length >= 24 && safeEqual(
+    crypto.createHash('sha256').update(accessCode).digest('hex'),
+    crypto.createHash('sha256').update(expectedCode).digest('hex')
+  );
+  if (!user || !passwordMatches || !codeMatches) {
+    return res.status(401).json({ message: 'Owner email, password, or private access code is incorrect.' });
+  }
+  if (await bcrypt.compare(customerPassword, user.password)) {
+    return res.status(400).json({ message: 'Choose a customer password different from your owner password.' });
+  }
+  if (user.customerPassword) {
+    return res.status(409).json({ message: 'Customer password setup has already been used. Use the verified password reset flow to change it.' });
+  }
+
+  const result = await User.updateOne(
+    { _id: user._id, customerPassword: { $exists: false } },
+    { $set: { customerPassword: await bcrypt.hash(customerPassword, 12) } }
+  );
+  if (!result.modifiedCount) {
+    return res.status(409).json({ message: 'Customer password setup has already been used. Use the verified password reset flow to change it.' });
+  }
+  res.status(201).json({ message: 'Customer password set. Use it with your owner email to sign in as a customer.' });
+});
+
 router.post('/otp/request', otpRequestLimiter, async (req, res) => {
   const email = normalizeEmail(req.body.email);
   if (!validEmail(email)) return res.json(genericCodeResponse);
