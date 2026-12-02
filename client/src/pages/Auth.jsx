@@ -56,9 +56,7 @@ function AuthForm({ mode }) {
   const { login } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const [view, setView] = useState(
-    mode === 'register' ? 'register' : mode === 'owner' ? 'admin' : 'login'
-  );
+  const [view, setView] = useState(mode === 'register' ? 'register' : 'login');
   const [recoveryAction, setRecoveryAction] = useState('reset');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [accessCodeVisible, setAccessCodeVisible] = useState(false);
@@ -107,22 +105,15 @@ function AuthForm({ mode }) {
         nav(loc.state?.from || '/');
         return;
       }
-      if (view === 'admin') {
-        const result = await api('/auth/admin/login', {
+      if (view === 'owner-code') {
+        const user = await api('/auth/admin/login', {
           method: 'POST',
-          body: { email: form.email, password: form.password, accessCode: form.accessCode },
-        });
-        setView('admin-verify');
-        setForm((current) => ({ ...current, password: '', accessCode: '', code: '' }));
-        setPasswordVisible(false);
-        setAccessCodeVisible(false);
-        setMessage(`${result.message} In local demo mode, check the backend terminal.`);
-        return;
-      }
-      if (view === 'admin-verify') {
-        const user = await api('/auth/admin/verify', {
-          method: 'POST',
-          body: { email: form.email, code: form.code, rememberMe: form.rememberMe },
+          body: {
+            email: form.email,
+            password: form.password,
+            accessCode: form.accessCode,
+            rememberMe: form.rememberMe,
+          },
         });
         login(user);
         nav('/admin');
@@ -137,6 +128,11 @@ function AuthForm({ mode }) {
         ...(view === 'register' ? { name: form.name } : {}),
       };
       const user = await api(path, { method: 'POST', body });
+      if (user.ownerAccessRequired) {
+        setView('owner-code');
+        setMessage('Enter the private owner access code to continue.');
+        return;
+      }
       login(user);
       nav(loc.state?.from || (user.isAdmin ? '/admin' : '/'));
     } catch (requestError) {
@@ -149,8 +145,7 @@ function AuthForm({ mode }) {
   const title = {
     login: 'Welcome back',
     register: 'Create your account',
-    admin: 'Store owner sign-in',
-    'admin-verify': 'Verify owner email',
+    'owner-code': 'Verify owner access',
     'otp-verify': 'Enter your sign-in code',
     forgot: 'Password assistance',
     reset: 'Choose a new password',
@@ -162,7 +157,7 @@ function AuthForm({ mode }) {
       {view === 'register' && (
         <input required maxLength={100} placeholder="Full name" autoComplete="name" value={form.name} onChange={set('name')} />
       )}
-      {['login', 'register', 'admin', 'admin-verify', 'otp-verify', 'forgot', 'reset'].includes(view) && (
+      {['login', 'register', 'owner-code', 'otp-verify', 'forgot', 'reset'].includes(view) && (
         <input
           required
           type="email"
@@ -170,14 +165,14 @@ function AuthForm({ mode }) {
           placeholder="Email"
           value={form.email}
           onChange={set('email')}
-          readOnly={view === 'admin-verify' || view === 'otp-verify' || view === 'reset'}
+          readOnly={view === 'owner-code' || view === 'otp-verify' || view === 'reset'}
         />
       )}
-      {['login', 'register', 'admin', 'reset'].includes(view) && (
+      {['login', 'register', 'reset'].includes(view) && (
         <PasswordField
-          autoComplete={view === 'login' || view === 'admin' ? 'current-password' : 'new-password'}
-          placeholder={view === 'login' || view === 'admin' ? 'Password' : 'New password (at least 12 characters)'}
-          minLength={view === 'login' || view === 'admin' ? undefined : 12}
+          autoComplete={view === 'login' ? 'current-password' : 'new-password'}
+          placeholder={view === 'login' ? 'Password' : 'New password (at least 12 characters)'}
+          minLength={view === 'login' ? undefined : 12}
           maxLength={72}
           value={form.password}
           onChange={set('password')}
@@ -186,7 +181,7 @@ function AuthForm({ mode }) {
           label="password"
         />
       )}
-      {view === 'admin' && (
+      {view === 'owner-code' && (
         <PasswordField
           autoComplete="one-time-code"
           placeholder="Private owner access code"
@@ -198,19 +193,24 @@ function AuthForm({ mode }) {
         />
       )}
       {view === 'forgot' && (
-        <fieldset className="recovery-options">
-          <legend>Choose an option</legend>
-          <label>
-            <input type="radio" name="recovery-action" value="reset" checked={recoveryAction === 'reset'} onChange={() => setRecoveryAction('reset')} />
-            <span>Reset my password</span>
-          </label>
-          <label>
-            <input type="radio" name="recovery-action" value="signin" checked={recoveryAction === 'signin'} onChange={() => setRecoveryAction('signin')} />
-            <span>Sign in with a one-time email code</span>
-          </label>
-        </fieldset>
+        <>
+          <fieldset className="recovery-options">
+            <legend>Choose an option</legend>
+            <label>
+              <input type="radio" name="recovery-action" value="reset" checked={recoveryAction === 'reset'} onChange={() => setRecoveryAction('reset')} />
+              <span>Reset my password</span>
+            </label>
+            <label>
+              <input type="radio" name="recovery-action" value="signin" checked={recoveryAction === 'signin'} onChange={() => setRecoveryAction('signin')} />
+              <span>Sign in with a one-time email code</span>
+            </label>
+          </fieldset>
+          <p className="muted">
+            For the store-owner email, password reset changes only the customer password, not the owner password.
+          </p>
+        </>
       )}
-      {['admin-verify', 'otp-verify', 'reset'].includes(view) && (
+      {['otp-verify', 'reset'].includes(view) && (
         <input
           required
           inputMode="numeric"
@@ -222,7 +222,7 @@ function AuthForm({ mode }) {
           onChange={set('code')}
         />
       )}
-      {['login', 'register', 'admin', 'admin-verify', 'otp-verify'].includes(view) && (
+      {['login', 'register', 'owner-code', 'otp-verify'].includes(view) && (
         <label className="remember-me">
           <input type="checkbox" checked={form.rememberMe} onChange={setRememberMe} />
           <span>Remember me on this device for 30 days</span>
@@ -232,10 +232,9 @@ function AuthForm({ mode }) {
       {error && <p className="error">{error}</p>}
       <button className="btn" disabled={busy}>
         {busy ? 'Please wait...' : view === 'otp-verify' ? 'Verify code and sign in' :
-          view === 'admin-verify' ? 'Verify code and open admin panel' :
+          view === 'owner-code' ? 'Open admin panel' :
           view === 'forgot' ? recoveryAction === 'signin' ? 'Send sign-in code' : 'Send reset code' :
           view === 'reset' ? 'Reset password' :
-          view === 'admin' ? 'Send owner verification code' :
           view === 'register' ? 'Create account' : 'Sign in'}
       </button>
       <div className="auth-links">
@@ -246,9 +245,19 @@ function AuthForm({ mode }) {
           </>
         )}
         {view === 'register' && <p>Already registered? <button type="button" className="link" onClick={() => setView('login')}>Sign in</button></p>}
-        {view === 'admin' && <button type="button" className="link" onClick={() => setView('login')}>Back to customer sign-in</button>}
-        {view === 'admin-verify' && (
-          <button type="button" className="link" onClick={() => { setError(''); setMessage(''); setForm((current) => ({ ...current, code: '' })); setView('admin'); }}>Back to owner sign-in</button>
+        {view === 'owner-code' && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setError('');
+              setMessage('');
+              setForm((current) => ({ ...current, password: '', accessCode: '' }));
+              setView('login');
+            }}
+          >
+            Back to sign-in
+          </button>
         )}
         {['otp-verify', 'forgot', 'reset'].includes(view) && (
           <button type="button" className="link" onClick={() => { setError(''); setMessage(''); setView('login'); }}>Back to sign-in</button>
@@ -260,4 +269,3 @@ function AuthForm({ mode }) {
 
 export const Login = () => <AuthForm mode="login" />;
 export const Register = () => <AuthForm mode="register" />;
-export const OwnerLogin = () => <AuthForm mode="owner" />;

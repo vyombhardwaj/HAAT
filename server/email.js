@@ -60,16 +60,10 @@ export async function sendOrderConfirmation(order, email) {
 }
 
 export async function sendSecurityCode(email, code, purpose) {
-  const subject = purpose === 'password-reset'
-    ? 'Reset your Haat password'
-    : purpose === 'admin-login'
-      ? 'Your Haat owner sign-in code'
-      : 'Your Haat sign-in code';
+  const subject = purpose === 'password-reset' ? 'Reset your Haat password' : 'Your Haat sign-in code';
   const explanation = purpose === 'password-reset'
     ? 'Use this one-time code to reset your Haat password.'
-    : purpose === 'admin-login'
-      ? 'Use this one-time code to finish signing in to the Haat store owner account.'
-      : 'Use this one-time code to sign in to your Haat account.';
+    : 'Use this one-time code to sign in to your Haat account.';
   if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM) {
     if (process.env.NODE_ENV !== 'production' && process.env.AUTH_DEMO_OTP === 'true') {
       console.info(`[development OTP] ${purpose} code for ${email}: ${code}`);

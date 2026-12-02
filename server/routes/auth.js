@@ -67,18 +67,18 @@ function safeEqual(left, right) {
   return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function setSession(res, user, rememberMe) {
+function setSession(res, user, rememberMe, role = user.isAdmin ? 'admin' : 'customer') {
   const seconds = sessionDuration(rememberMe === true);
   const token = jwt.sign(
-    { sub: user.id, ver: user.tokenVersion || 0 },
+    { sub: user.id, ver: user.tokenVersion || 0, role },
     process.env.JWT_SECRET,
     { expiresIn: seconds, issuer: 'haat-store', audience: 'haat-store-users' }
   );
   res.cookie(sessionCookie, token, { ...cookieOptions(), maxAge: seconds * 1000 });
 }
 
-function publicUser(user) {
-  return { _id: user._id, name: user.name, email: user.email, isAdmin: user.isAdmin };
+function publicUser(user, role) {
+  return { _id: user._id, name: user.name, email: user.email, isAdmin: role === 'admin' };
 }
 
 async function deliverCode(email, purpose) {
@@ -86,7 +86,7 @@ async function deliverCode(email, purpose) {
   if (recentChallenge && Date.now() - recentChallenge.createdAt.getTime() < 60_000) return;
 
   const user = await User.findOne({ email }).select('_id isAdmin');
-  if (!user || (purpose === 'login' && user.isAdmin) || (purpose === 'admin-login' && !user.isAdmin)) return;
+  if (!user || (purpose === 'login' && user.isAdmin && email !== normalizeEmail(process.env.ADMIN_EMAIL))) return;
 
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   await AuthChallenge.findOneAndUpdate(
@@ -150,8 +150,8 @@ router.post('/register', authLimiter, async (req, res) => {
 
   try {
     const user = await User.create({ name, email, password: await bcrypt.hash(password, 12) });
-    setSession(res, user, req.body.rememberMe);
-    res.status(201).json(publicUser(user));
+    setSession(res, user, req.body.rememberMe, 'customer');
+    res.status(201).json(publicUser(user, 'customer'));
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'An account with this email already exists.' });
     throw error;
@@ -161,13 +161,29 @@ router.post('/register', authLimiter, async (req, res) => {
 router.post('/login', authLimiter, async (req, res) => {
   const email = normalizeEmail(req.body.email);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
-  const user = validEmail(email) ? await User.findOne({ email }) : null;
+  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+  const user = validEmail(email)
+    ? await User.findOne({ email }).select('+customerPassword')
+    : null;
+  if (user?.isAdmin && email === ownerEmail) {
+    const [ownerPasswordMatches, customerPasswordMatches] = await Promise.all([
+      bcrypt.compare(password, user.password),
+      bcrypt.compare(password, user.customerPassword || dummyPasswordHash),
+    ]);
+    if (ownerPasswordMatches) return res.json({ ownerAccessRequired: true });
+    if (customerPasswordMatches && user.customerPassword) {
+      setSession(res, user, req.body.rememberMe, 'customer');
+      return res.json(publicUser(user, 'customer'));
+    }
+    return res.status(401).json({ message: 'Email or password is incorrect.' });
+  }
+
   const passwordMatches = await bcrypt.compare(password, user?.password || dummyPasswordHash);
   if (!user || user.isAdmin || !passwordMatches) {
-    return res.status(401).json({ message: 'Email or password is incorrect. Store owners must use admin sign-in.' });
+    return res.status(401).json({ message: 'Email or password is incorrect.' });
   }
-  setSession(res, user, req.body.rememberMe);
-  res.json(publicUser(user));
+  setSession(res, user, req.body.rememberMe, 'customer');
+  res.json(publicUser(user, 'customer'));
 });
 
 router.post('/admin/login', authLimiter, async (req, res) => {
@@ -187,26 +203,8 @@ router.post('/admin/login', authLimiter, async (req, res) => {
   if (!user || !passwordMatches || !codeMatches) {
     return res.status(401).json({ message: 'Owner email, password, or private access code is incorrect.' });
   }
-  await deliverCode(email, 'admin-login');
-  res.json({ message: 'If owner credentials are valid, a sign-in code was sent to the owner email.' });
-});
-
-router.post('/admin/verify', otpVerifyLimiter, async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const code = typeof req.body.code === 'string' ? req.body.code : '';
-  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-  if (
-    !validEmail(email) ||
-    email !== ownerEmail ||
-    !/^[0-9]{6}$/.test(code) ||
-    !(await consumeCode(email, 'admin-login', code))
-  ) {
-    return res.status(400).json({ message: 'The owner sign-in code is invalid or expired. Sign in again to request a new code.' });
-  }
-  const user = await User.findOne({ email, isAdmin: true });
-  if (!user) return res.status(400).json({ message: 'The owner sign-in code is invalid or expired. Sign in again to request a new code.' });
-  setSession(res, user, req.body.rememberMe);
-  res.json(publicUser(user));
+  setSession(res, user, req.body.rememberMe, 'admin');
+  res.json(publicUser(user, 'admin'));
 });
 
 router.post('/otp/request', otpRequestLimiter, async (req, res) => {
@@ -222,10 +220,12 @@ router.post('/otp/verify', otpVerifyLimiter, async (req, res) => {
   if (!validEmail(email) || !/^[0-9]{6}$/.test(code) || !(await consumeCode(email, 'login', code))) {
     return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
   }
-  const user = await User.findOne({ email, isAdmin: false });
-  if (!user) return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
-  setSession(res, user, req.body.rememberMe);
-  res.json(publicUser(user));
+  const user = await User.findOne({ email });
+  if (!user || (user.isAdmin && email !== normalizeEmail(process.env.ADMIN_EMAIL))) {
+    return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
+  }
+  setSession(res, user, req.body.rememberMe, 'customer');
+  res.json(publicUser(user, 'customer'));
 });
 
 router.post('/password/forgot', otpRequestLimiter, async (req, res) => {
@@ -241,17 +241,33 @@ router.post('/password/reset', otpVerifyLimiter, async (req, res) => {
   if (!validEmail(email) || !/^[0-9]{6}$/.test(code) || !passwordIsValid(password)) {
     return res.status(400).json({ message: 'Enter a valid email, 6-digit code, and a password between 12 and 72 bytes.' });
   }
+  const user = await User.findOne({ email });
+  if (!user) {
+    return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
+  }
+  const isOwnerCustomerPassword = user.isAdmin && email === normalizeEmail(process.env.ADMIN_EMAIL);
+  if (isOwnerCustomerPassword && await bcrypt.compare(password, user.password)) {
+    return res.status(400).json({ message: 'Choose a customer password different from your owner password.' });
+  }
   if (!(await consumeCode(email, 'password-reset', code))) {
     return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
   }
-  const user = await User.findOneAndUpdate(
+  await User.findOneAndUpdate(
     { email },
-    { $set: { password: await bcrypt.hash(password, 12) }, $inc: { tokenVersion: 1 } },
+    {
+      $set: {
+        [isOwnerCustomerPassword ? 'customerPassword' : 'password']: await bcrypt.hash(password, 12),
+      },
+      $inc: { tokenVersion: 1 },
+    },
     { new: true }
   );
-  if (!user) return res.status(400).json({ message: 'The code is invalid or expired. Request a new code and try again.' });
   await AuthChallenge.deleteMany({ email });
-  res.json({ message: 'Password updated. All signed-in sessions have been revoked; please sign in again.' });
+  res.json({
+    message: isOwnerCustomerPassword
+      ? 'Customer password updated. Your owner password is unchanged; please sign in again.'
+      : 'Password updated. All signed-in sessions have been revoked; please sign in again.',
+  });
 });
 
 router.post('/logout', (_req, res) => {
@@ -259,6 +275,6 @@ router.post('/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
-router.get('/me', protect, (req, res) => res.json(publicUser(req.user)));
+router.get('/me', protect, (req, res) => res.json(publicUser(req.user, req.authRole)));
 
 export default router;

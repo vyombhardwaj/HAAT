@@ -6,7 +6,7 @@ import { useCart } from './context/CartContext.jsx';
 import Home from './pages/Home.jsx';
 import Product from './pages/Product.jsx';
 import Cart from './pages/Cart.jsx';
-import { Login, OwnerLogin, Register } from './pages/Auth.jsx';
+import { Login, Register } from './pages/Auth.jsx';
 import Orders from './pages/Orders.jsx';
 import Admin from './pages/Admin.jsx';
 
@@ -76,7 +76,7 @@ export default function App() {
           <Route path="/cart" element={<Cart />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/owner" element={<OwnerLogin />} />
+          <Route path="/owner" element={<Navigate to="/login" replace />} />
           <Route path="/orders" element={<Guard><Orders /></Guard>} />
           <Route path="/admin" element={<Guard admin><Admin /></Guard>} />
           <Route path="*" element={<p className="empty">This page does not exist. <Link to="/">Go to the home page</Link></p>} />
