@@ -81,8 +81,8 @@ function AuthForm({ mode }) {
         });
         setView(signingIn ? 'otp-verify' : 'reset');
         setMessage(signingIn
-          ? 'If the account is eligible, a sign-in code was sent to its email. In local demo mode, check the backend terminal.'
-          : 'If the account exists, a reset code was sent to its email. In local demo mode, check the backend terminal.');
+          ? 'If the account is eligible, a sign-in code was sent to its email.'
+          : 'If the account exists, a reset code was sent to its email.');
         return;
       }
       if (view === 'reset') {
