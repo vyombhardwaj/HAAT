@@ -67,7 +67,7 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = err.name === 'CastError' || err.name === 'ValidationError'
     ? 400
-    : Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+    : Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 ? err.status : 500;
   if (status >= 500) {
     console.error('Request failed:', err);
     return res.status(status).json({ message: 'Server error. Please try again later.' });

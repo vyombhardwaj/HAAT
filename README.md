@@ -56,9 +56,9 @@ npm run dev               (opens on http://localhost:5173; uses VITE_API_PROXY)
 
 For other devices **on the same Wi-Fi**, keep both servers and MongoDB running and open `http://YOUR-COMPUTER-LAN-IP:5173` (or the port Vite prints if 5173 is occupied) on that device. Vite listens on all network interfaces; find the computer's LAN IP in System Settings > Wi-Fi > Details. Both devices must use the same local network. This is temporary local-network access, not an internet deployment.
 
-Customer accounts support email-code sign-in, password reset, and an optional 30-day “Remember me” session. For local OTP testing without email, the code is printed in the backend terminal when `AUTH_DEMO_OTP=true`; never enable this mode in production. Production OTP delivery requires Resend configuration.
+Customer accounts support email-code sign-in, password reset, and an optional 30-day “Remember me” session. Owner sign-in also requires a one-time email code after the owner credentials are verified. For local OTP testing without email, the code is printed in the backend terminal when `AUTH_DEMO_OTP=true`; never enable this mode in production. Production OTP delivery requires Resend configuration.
 
-Store-owner access requires all three values: the owner email (`ADMIN_EMAIL`), its account password, and the separate private `ADMIN_ACCESS_CODE`. Admin authorization is additionally restricted to the configured owner email. Keep all secrets in the ignored server environment file or the deployment host's secret settings; never put real credentials in documentation or frontend variables.
+Store-owner access requires the configured owner email (`ADMIN_EMAIL`), its account password, the separate private `ADMIN_ACCESS_CODE`, and access to that email inbox for the one-time code. Admin authorization is additionally restricted to the configured owner email. Keep all secrets in the ignored server environment file or the deployment host's secret settings; never put real credentials in documentation or frontend variables.
 
 ### Payment and email provider setup
 

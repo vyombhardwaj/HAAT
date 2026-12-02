@@ -337,6 +337,24 @@ button, select { -webkit-tap-highlight-color: transparent; }
   font-size: 16px;
 }
 .form input:focus { border-color: #6b8974; box-shadow: 0 0 0 3px rgba(57, 118, 80, .14); }
+.password-field { position: relative; }
+.password-field input { width: 100%; padding-right: 68px; }
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  border: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--green);
+  padding: 6px;
+  cursor: pointer;
+}
+.password-toggle svg { display: block; width: 21px; height: 21px; }
+.password-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .remember-me { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 13px; }
 .form .remember-me input[type="checkbox"] { width: 18px; min-height: 18px; margin: 1px 0 0; accent-color: var(--green); flex: none; }
 .auth-links { display: grid; justify-items: start; gap: 9px; padding-top: 4px; }

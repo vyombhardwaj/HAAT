@@ -86,7 +86,7 @@ async function deliverCode(email, purpose) {
   if (recentChallenge && Date.now() - recentChallenge.createdAt.getTime() < 60_000) return;
 
   const user = await User.findOne({ email }).select('_id isAdmin');
-  if (!user || (purpose === 'login' && user.isAdmin)) return;
+  if (!user || (purpose === 'login' && user.isAdmin) || (purpose === 'admin-login' && !user.isAdmin)) return;
 
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   await AuthChallenge.findOneAndUpdate(
@@ -187,6 +187,24 @@ router.post('/admin/login', authLimiter, async (req, res) => {
   if (!user || !passwordMatches || !codeMatches) {
     return res.status(401).json({ message: 'Owner email, password, or private access code is incorrect.' });
   }
+  await deliverCode(email, 'admin-login');
+  res.json({ message: 'If owner credentials are valid, a sign-in code was sent to the owner email.' });
+});
+
+router.post('/admin/verify', otpVerifyLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const code = typeof req.body.code === 'string' ? req.body.code : '';
+  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL);
+  if (
+    !validEmail(email) ||
+    email !== ownerEmail ||
+    !/^[0-9]{6}$/.test(code) ||
+    !(await consumeCode(email, 'admin-login', code))
+  ) {
+    return res.status(400).json({ message: 'The owner sign-in code is invalid or expired. Sign in again to request a new code.' });
+  }
+  const user = await User.findOne({ email, isAdmin: true });
+  if (!user) return res.status(400).json({ message: 'The owner sign-in code is invalid or expired. Sign in again to request a new code.' });
   setSession(res, user, req.body.rememberMe);
   res.json(publicUser(user));
 });
