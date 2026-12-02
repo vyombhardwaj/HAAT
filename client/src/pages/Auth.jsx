@@ -192,7 +192,7 @@ function AuthForm({ mode }) {
           placeholder="Email"
           value={form.email}
           onChange={set('email')}
-          readOnly={view === 'owner-code' || view === 'customer-setup' || view === 'otp-verify' || view === 'reset'}
+          readOnly={view === 'owner-code' || view === 'otp-verify' || view === 'reset'}
         />
       )}
       {['login', 'register', 'reset', 'customer-setup'].includes(view) && (
